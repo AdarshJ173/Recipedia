@@ -87,36 +87,28 @@ export interface FetchHtmlResult {
  * @throws Error if fetch fails or times out
  */
 export async function fetchHtml(url: string, signal?: AbortSignal): Promise<FetchHtmlResult> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
-  const combinedSignal = signal
-    ? combineAbortSignals(signal, controller.signal)
-    : controller.signal;
+  const response = await fetch(url, {
+    signal: combinedSignal,
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (compatible; RecipediaApp/1.0; +https://github.com/recipedia)',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
+    },
+  });
 
-  try {
-    const response = await fetch(url, {
-      signal: combinedSignal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; RecipediaApp/1.0; +https://github.com/recipedia)',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    }
-
-    const html = await response.text();
-    const finalUrl = response.url ?? url;
-
-    uiLogger.debug('fetchHtml', { finalUrl, htmlLength: html.length });
-
-    return { html, finalUrl };
-  } finally {
-    clearTimeout(timeoutId);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
   }
+
+  const html = await response.text();
+  const finalUrl = response.url ?? url;
+
+  uiLogger.debug('fetchHtml', { finalUrl, htmlLength: html.length });
+
+  return { html, finalUrl };
 }
 
 /**
@@ -169,22 +161,4 @@ export function extractImageFromJsonLd(html: string): string | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Combines two abort signals into one
- */
-function combineAbortSignals(signal1: AbortSignal, signal2: AbortSignal): AbortSignal {
-  const controller = new AbortController();
-
-  const abort = () => controller.abort();
-
-  signal1.addEventListener('abort', abort);
-  signal2.addEventListener('abort', abort);
-
-  if (signal1.aborted || signal2.aborted) {
-    controller.abort();
-  }
-
-  return controller.signal;
 }

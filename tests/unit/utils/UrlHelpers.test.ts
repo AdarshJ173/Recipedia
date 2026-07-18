@@ -194,6 +194,41 @@ describe('UrlHelpers', () => {
 
       await expect(fetchHtml('https://example.com/recipe', controller.signal)).rejects.toThrow();
     });
+
+    test('aborts fetch when caller signal aborts after request starts', async () => {
+      const controller = new AbortController();
+      let requestSignal: AbortSignal | undefined;
+      mockFetch.mockImplementationOnce((_url: string, options: { signal: AbortSignal }) => {
+        requestSignal = options.signal;
+        return new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError'))
+          );
+        });
+      });
+
+      const promise = fetchHtml('https://example.com/recipe', controller.signal);
+      controller.abort();
+
+      await expect(promise).rejects.toThrow();
+      expect(requestSignal?.aborted).toBe(true);
+    });
+
+    test('passes a fetch signal that is not aborted for a live request', async () => {
+      let requestSignal: AbortSignal | undefined;
+      mockFetch.mockImplementationOnce((_url: string, options: { signal: AbortSignal }) => {
+        requestSignal = options.signal;
+        return Promise.resolve({
+          ok: true,
+          url: 'https://example.com/recipe',
+          text: () => Promise.resolve('<html></html>'),
+        });
+      });
+
+      await fetchHtml('https://example.com/recipe');
+
+      expect(requestSignal?.aborted).toBe(false);
+    });
   });
 
   describe('extractImageFromJsonLd', () => {
